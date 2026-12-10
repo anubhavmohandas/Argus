@@ -145,6 +145,9 @@ Strengths harvested from the source tools, reimplemented natively:
 | `wayback` | Wayback Machine CDX API | archived-URL hostnames — a second passive subdomain source |
 | `ip` / `phone` / `username` | GhostTrack (hardened) | geo/ASN/ISP · carrier/region (offline) · social-platform enumeration |
 | `secrets` | Claude-OSINT 48-pattern catalog | credential/key leak scanning of a file or dir |
+| `hosts` | Argus native | hostnames under a domain from several public sources at once (certspotter, hackertarget, rapiddns, anubis, OTX with `OTX_API_KEY`); per-source status, names seen by more than one source marked corroborated |
+| `tenant` | Argus native | the domain's Microsoft cloud tenant: id, region, managed or federated sign-in and the organisation's own login server |
+| `leaked_logins` | Argus native | info-stealer infections that held logins to the domain: employee/user counts, recency, captured login URLs (their hosts join the graph) |
 | `github_dork` / `github_org` / `postman_dork` / `jsmap` | Argus native | **passive secret-recon** — leaked credentials that reference a target domain, found in public GitHub code + commit history, public Postman workspaces, and archived JS bundles; all run through the shared [`triage`](argus/triage.py) 48-pattern + entropy filter and redacted. `github_dork` / `github_org` need `GITHUB_TOKEN` (code-search requires auth); each stays passive w.r.t. the target — it queries the third-party index, never the target itself |
 
 Add a module: write a `@module(...)`-decorated function in

@@ -131,6 +131,8 @@ def test_ephemeral_campaign_fails_closed_outside_the_seed(home):
 _PASSIVE_MODULES = {
     "apk", "dns", "github_dork", "github_org", "ip", "jsmap", "phone", "postman_dork",
     "rdap", "secrets", "subdomains", "urlscan", "username", "wayback",
+    # third-party indexes only; the target itself is never contacted
+    "hosts", "tenant", "leaked_logins",
 }
 
 

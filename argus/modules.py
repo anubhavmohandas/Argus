@@ -245,7 +245,7 @@ def subdomains(domain: str):
     for row in data:
         for n in str(row.get("name_value", "")).splitlines():
             n = n.strip().lstrip("*.").lower()
-            if n.endswith(domain) and "@" not in n:
+            if (n == domain or n.endswith("." + domain)) and "@" not in n:
                 names.add(n)
     yield Finding("subdomains", domain, f"{len(names)} unique subdomain(s)", LOW if names else INFO,
                   data={"subdomains": sorted(names)}, source="crt.sh")
@@ -266,7 +266,7 @@ def wayback(domain: str):
     names = set()
     for row in data[1:]:                       # row 0 is the header ["original"]
         host = (urllib.parse.urlsplit(row[0]).hostname or "").lower().rstrip(".")
-        if host.endswith(domain):
+        if host == domain or host.endswith("." + domain):
             names.add(host)
     yield Finding("wayback", domain, f"{len(names)} unique host(s) seen in archived URLs",
                   LOW if names else INFO, data={"subdomains": sorted(names)}, source="web.archive.org")

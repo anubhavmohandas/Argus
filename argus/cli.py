@@ -256,6 +256,8 @@ _STEP_LABEL = {
     "subdomains": "subdomains via crt.sh — slow, up to ~25s", "ip": "IP geo / ASN",
     "wayback": "archived-URL hosts via Wayback CDX — slow, up to ~25s",
     "username": "social-profile enumeration", "phone": "phone intel",
+    "hosts": "hostnames from several passive sources — slow, up to ~25s",
+    "tenant": "Microsoft cloud tenant / sign-in", "leaked_logins": "info-stealer exposure of the domain",
 }
 
 
