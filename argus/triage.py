@@ -2,8 +2,7 @@
 triage: entropy scoring, false-positive filtering, and redaction.
 
 Used by every secret-recon module (github_dork, postman_dork, jsmap,
-github_org) so the triage logic lives once. The LLM analyst prompt in
-docs/recon/ is the optional layer on top of this.
+github_org) so the triage logic lives once.
 """
 from __future__ import annotations
 

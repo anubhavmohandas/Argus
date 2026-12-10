@@ -253,34 +253,38 @@ def _indicators(blob: bytes) -> dict:
     }
 
 
-# ── behavioral rules ─────────────
+# ── behavioral rules ───────────────────────────────────────────────────────
+# Argus's own tables. Severity reflects what the capability enables if abused, not
+# whether the app is malicious: a banking app can hold CAMERA legitimately. ATT&CK
+# IDs are checked against the current MITRE ATT&CK Mobile matrix (Dec 2026); a
+# marker with no honest technique carries an empty list rather than a near miss.
 _PERMISSION_RISK = {
-    "android.permission.SEND_SMS": (CRITICAL, "Sends SMS messages"),
-    "android.permission.READ_SMS": (HIGH, "Reads SMS messages"),
-    "android.permission.RECEIVE_SMS": (HIGH, "Receives SMS messages"),
-    "android.permission.READ_CALL_LOG": (HIGH, "Reads call logs"),
-    "android.permission.RECORD_AUDIO": (HIGH, "Records audio"),
-    "android.permission.REQUEST_INSTALL_PACKAGES": (HIGH, "Can request package installs"),
-    "android.permission.SYSTEM_ALERT_WINDOW": (HIGH, "Can draw overlay windows"),
-    "android.permission.BIND_ACCESSIBILITY_SERVICE": (CRITICAL, "Accessibility abuse potential"),
-    "android.permission.CAMERA": (MEDIUM, "Accesses camera"),
-    "android.permission.ACCESS_FINE_LOCATION": (MEDIUM, "Precise location access"),
-    "android.permission.READ_CONTACTS": (MEDIUM, "Reads contacts"),
-    "android.permission.QUERY_ALL_PACKAGES": (MEDIUM, "Enumerates installed apps"),
+    "android.permission.BIND_ACCESSIBILITY_SERVICE": (CRITICAL, "can read and drive other apps' screens"),
+    "android.permission.SEND_SMS": (CRITICAL, "can send SMS without the user (premium-rate, OTP relay)"),
+    "android.permission.READ_SMS": (HIGH, "can read stored SMS, including one-time codes"),
+    "android.permission.RECEIVE_SMS": (HIGH, "can intercept incoming SMS"),
+    "android.permission.READ_CALL_LOG": (HIGH, "can read the call history"),
+    "android.permission.RECORD_AUDIO": (HIGH, "can record from the microphone"),
+    "android.permission.REQUEST_INSTALL_PACKAGES": (HIGH, "can prompt to install further APKs"),
+    "android.permission.SYSTEM_ALERT_WINDOW": (HIGH, "can draw over other apps (overlay phishing)"),
+    "android.permission.CAMERA": (MEDIUM, "can use the camera"),
+    "android.permission.ACCESS_FINE_LOCATION": (MEDIUM, "can read precise location"),
+    "android.permission.READ_CONTACTS": (MEDIUM, "can read the contact list"),
+    "android.permission.QUERY_ALL_PACKAGES": (MEDIUM, "can list every installed app"),
 }
 _SUSPICIOUS = {
-    "DexClassLoader": (HIGH, "Dynamic DEX loading", ["T1407"]),
-    "Runtime.getRuntime().exec": (HIGH, "Shell command execution", ["T1626"]),
-    "AccessibilityService": (CRITICAL, "Accessibility service behavior", ["T1517"]),
-    "DevicePolicyManager": (HIGH, "Device admin capability", ["T1401"]),
-    "SmsManager": (CRITICAL, "SMS manager usage", ["T1448"]),
-    "content://sms": (CRITICAL, "SMS content provider access", ["T1412"]),
-    "getSubscriberId": (HIGH, "Subscriber identifier collection", ["T1426"]),
-    "getDeviceId": (HIGH, "Device identifier collection", ["T1426"]),
-    "addJavascriptInterface": (HIGH, "Risky WebView JavaScript bridge", ["T1438"]),
-    "BOOT_COMPLETED": (MEDIUM, "Persistence on boot", ["T1398"]),
-    "frida": (MEDIUM, "Frida/debug tooling reference", ["T1628"]),
-    "xposed": (MEDIUM, "Xposed/root instrumentation reference", ["T1628"]),
+    "DexClassLoader": (HIGH, "loads DEX code at runtime", ["T1407"]),
+    "Runtime.getRuntime().exec": (HIGH, "runs shell commands", ["T1623.001"]),
+    "AccessibilityService": (CRITICAL, "implements an accessibility service", ["T1453"]),
+    "DevicePolicyManager": (HIGH, "uses device-administrator APIs", ["T1626.001"]),
+    "SmsManager": (CRITICAL, "sends or manages SMS in code", ["T1582"]),
+    "content://sms": (CRITICAL, "queries the SMS content provider", ["T1636.004"]),
+    "getSubscriberId": (HIGH, "reads the subscriber ID (IMSI)", ["T1426"]),
+    "getDeviceId": (HIGH, "reads the device ID (IMEI)", ["T1426"]),
+    "addJavascriptInterface": (HIGH, "exposes Java objects to WebView JavaScript", []),
+    "BOOT_COMPLETED": (MEDIUM, "starts itself when the device boots", ["T1624.001"]),
+    "frida": (MEDIUM, "references Frida instrumentation", ["T1617"]),
+    "xposed": (MEDIUM, "references the Xposed hooking framework", ["T1617"]),
 }
 _PACKERS = {"jiagu": "Qihoo 360 Jiagu", "bangcle": "Bangcle", "ijiami": "Ijiami",
             "upx": "UPX", "apkprotect": "APKProtect", "secneo": "SecNeo", "libshell": "Shell/protector lib"}
@@ -328,7 +332,7 @@ def apk_recon(path: str):
                or (m != "upx" and re.search(rf"(?i)(^|[^a-z0-9]){re.escape(m)}([^a-z0-9]|$)", joined))]
     if packers:
         yield Finding("apk", name, "protector/packer indicators", HIGH,
-                      data={"packers": packers, "attack": ["T1406"]}, source="dex")
+                      data={"packers": packers, "attack": ["T1406.002"]}, source="dex")
 
     # 4. high-entropy / multi-DEX / native code
     hi_dex = [f["name"] for f in apk["files"] if f["name"].lower().endswith(".dex") and f.get("entropy", 0) >= 7.4]
@@ -341,7 +345,7 @@ def apk_recon(path: str):
                       data={"files": dex_files}, source="dex")
     if apk["native_libs"]:
         yield Finding("apk", name, "native code present (needs binary analysis)", LOW,
-                      data={"native_libs": apk["native_libs"][:20], "attack": ["T1627"]}, source="zip")
+                      data={"native_libs": apk["native_libs"][:20], "attack": []}, source="zip")
 
     # 5. recon indicators worth a bug-hunter's attention
     for key, title, sev in (

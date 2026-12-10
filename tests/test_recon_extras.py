@@ -123,7 +123,8 @@ def test_apk_static_analysis(tmp_path):
     titles = " || ".join(f.title.lower() for f in findings)
     assert all(f.module == "apk" for f in findings)
     assert "send_sms" in titles                    # permission parsed from binary-XML manifest
-    assert "dynamic dex loading" in titles         # DexClassLoader suspicious string (ATT&CK)
+    assert "loads dex code at runtime" in titles   # DexClassLoader suspicious string
+    assert any(f.data.get("attack") == ["T1407"] for f in findings if isinstance(f.data, dict))  # current ATT&CK ID
     assert "packer" in titles                       # bangcle protector marker
     assert "multiple dex" in titles                 # 3 .dex -> multidex
     assert "native code" in titles                  # lib/*.so
