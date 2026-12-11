@@ -585,6 +585,9 @@ def _run(argv=None):
                     help="politeness: hard cap on total outbound HTTP probe requests for the run")
     pv.add_argument("--report", default=None, metavar="PATH",
                     help="also write a bug-bounty-ready Markdown report to PATH")
+    pv.add_argument("--msf", default=None, metavar="PATH",
+                    help="also write a Metasploit resource script (.rc) of modules matching what was observed; "
+                         "every module runs its safe `check`, the exploit line is left commented for you to fire manually")
     pv.add_argument("--no-memory", action="store_true", help="don't save this run or compare against past ones")
     pv.add_argument("--json", action="store_true")
 
@@ -827,6 +830,17 @@ def _run(argv=None):
             except OSError as e:
                 print(f"error: cannot write report {args.report!r}: {e}", file=sys.stderr)
                 return 2
+        if args.msf:
+            from . import msf as msf_mod
+            suggestions = msf_mod.suggest(g)
+            try:
+                Path(args.msf).write_text(msf_mod.resource_script(args.seed, suggestions))
+            except OSError as e:
+                print(f"error: cannot write msf script {args.msf!r}: {e}", file=sys.stderr)
+                return 2
+            n = sum(1 for x in suggestions if x.ref)
+            print(f"[argus] metasploit resource written to {args.msf} — {n} module(s); "
+                  f"every exploit line is commented, fire manually on authorised targets", file=sys.stderr)
         if args.json:
             print(json.dumps({"graph": g.to_dict(), "investigation": result.to_dict()}, indent=2))
         else:
