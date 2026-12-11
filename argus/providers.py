@@ -2025,3 +2025,178 @@ def enrich_axfr(g, timeout: float = 8.0, workers: int = 4) -> int:
                 ent.evidence["zone_transfer_open"] = True
                 opened += 1
     return opened
+
+
+# --- subdomain permutation ------------------------------------------------
+# Names already known for a domain are varied the way organisations name
+# things (environments, regions, numbering, common service words) and each
+# candidate is resolved through the public DoH resolver. A wildcard zone is
+# detected first with two random labels; candidates answering like the
+# wildcard are discarded. The target's own hosts are never contacted; its
+# authoritative DNS sees the resolver's queries, so this is gated as
+# `dns_enumeration` and bounded by `max_candidates`.
+
+_ENV_WORDS = ("dev", "stg", "stage", "staging", "uat", "qa", "test", "prod", "preprod", "sandbox", "demo", "beta", "old", "new", "internal")
+_SVC_WORDS = ("api", "admin", "auth", "sso", "vpn", "git", "jenkins", "grafana", "kibana", "portal", "app", "mail", "status", "cdn", "static", "docs", "dashboard")
+_NUM_RE = re.compile(r"(\d+)")
+
+
+def permutations(known: list, domain: str, limit: int = 400) -> list:
+    """Candidate hostnames under `domain` derived from the first label of known
+    names. Known names themselves are never returned. Ordered so the likeliest
+    variants come first, then cut at `limit`."""
+    labels = []
+    for n in known:
+        n = n.lower().rstrip(".")
+        if n == domain or not n.endswith("." + domain):
+            continue
+        first = n[: -len(domain) - 1].split(".")[0]
+        if first and first not in labels and len(first) <= 40:
+            labels.append(first)
+    seen = {n.lower() for n in known}
+    out = []
+
+    def add(label: str):
+        label = label.strip("-")
+        if not label or len(label) > 63 or not re.fullmatch(r"[a-z0-9-]+", label):
+            return
+        host = f"{label}.{domain}"
+        if host not in seen:
+            seen.add(host)
+            out.append(host)
+
+    for lab in labels:
+        for env in _ENV_WORDS:                       # api -> api-dev, dev-api, api.dev
+            add(f"{lab}-{env}")
+            add(f"{env}-{lab}")
+        m = _NUM_RE.search(lab)                       # web1 -> web2, web3, web0
+        if m:
+            n = int(m.group(1))
+            for k in (n - 1, n + 1, n + 2):
+                if k >= 0:
+                    add(lab[: m.start()] + str(k).zfill(len(m.group(1))) + lab[m.end():])
+        for env in _ENV_WORDS:                       # dev-x -> stg-x when x carries an env word
+            for other in _ENV_WORDS:
+                if env != other and env in lab.split("-"):
+                    add("-".join(other if p == env else p for p in lab.split("-")))
+    for svc in _SVC_WORDS:                           # bare service words
+        add(svc)
+        for env in ("dev", "stg", "staging", "test"):
+            add(f"{svc}-{env}")
+    return out[:limit]
+
+
+def _doh_a(name: str) -> list:
+    from .core import http_json, q
+    data = http_json(f"https://dns.google/resolve?name={q(name)}&type=A", timeout=8.0)
+    if not isinstance(data, dict) or data.get("Status") not in (0, 3):
+        return None                                  # resolver failed: unknown, not absent
+    return sorted(a.get("data") for a in data.get("Answer", []) if a.get("type") in (1, 5) and a.get("data"))
+
+
+def resolve_candidates(domain: str, candidates: list, workers: int = 16) -> dict:
+    """{'live': {host: [answers]}, 'wildcard': answers|None, 'checked': n}."""
+    probes = [f"{os.urandom(6).hex()}.{domain}", f"{os.urandom(6).hex()}.{domain}"]
+    wild = [_doh_a(p) for p in probes]
+    wildcard = set(wild[0] or []) & set(wild[1] or []) or None
+    live = {}
+    with _CtxPool(max_workers=workers) as ex:
+        for host, ans in zip(candidates, ex.map(_doh_a, candidates)):
+            if not ans:
+                continue
+            if wildcard and set(ans) & wildcard:
+                continue
+            live[host] = ans
+    return {"live": live, "wildcard": sorted(wildcard) if wildcard else None, "checked": len(candidates)}
+
+
+def enrich_permutations(g, max_candidates: int = 400) -> int:
+    """Resolve name variants of each apex domain's known subdomains. Records
+    `observed['hidden_hosts']` on the apex. Returns hosts found."""
+    apexes = [e for e in g.nodes.values() if e.type == "domain"]
+    found = 0
+    for apex in apexes:
+        if not _gate(apex.value, "dns_enumeration"):
+            continue
+        known = [e.value for e in g.nodes.values() if e.type in ("domain", "subdomain")]
+        cands = permutations(known, apex.value, max_candidates)
+        if not cands:
+            continue
+        res = resolve_candidates(apex.value, cands)
+        apex.observed["hidden_hosts"] = res
+        found += len(res["live"])
+    return found
+
+
+# --- cloud storage buckets ------------------------------------------------
+# Bucket names an organisation is likely to use, derived from its domain, asked
+# of the three big object stores. Requests go to the cloud provider, never to
+# the target, but the buckets are the target's assets, so the technique is
+# gated against the apex domain (`bucket_probe`). Read-only: an anonymous
+# list request, nothing written. A listable bucket establishes
+# `bucket_listable`; a bucket that exists but refuses is recorded only.
+
+_BUCKET_SUFFIXES = ("", "-backup", "-backups", "-dev", "-staging", "-stg", "-prod", "-assets", "-static",
+                    "-media", "-uploads", "-files", "-data", "-logs", "-public", "-private", "-internal", "-test")
+
+
+def bucket_names(domain: str) -> list:
+    base = domain.lower().split(".")
+    org = base[-3] if len(base) >= 3 and base[-2] in ("co", "com", "org", "net", "ac", "gov") else base[-2]
+    stems = [org, domain.lower().replace(".", "-"), domain.lower()]
+    out = []
+    for stem in stems:
+        for suf in _BUCKET_SUFFIXES:
+            n = f"{stem}{suf}"
+            if 3 <= len(n) <= 63 and n not in out:
+                out.append(n)
+    return out
+
+
+def _bucket_state(provider: str, name: str, timeout: float) -> str | None:
+    """'listable' | 'exists' | None (absent or unknown)."""
+    if provider == "s3":
+        status, _, body = _fetch(f"https://{name}.s3.amazonaws.com/?max-keys=5", timeout)
+        if status == 200 and "<ListBucketResult" in body:
+            return "listable"
+        if status in (403, 301) or "AllAccessDisabled" in body or "AccessDenied" in body:
+            return "exists"
+        return None
+    if provider == "gcs":
+        if "." in name:
+            return None
+        status, _, body = _fetch(f"https://storage.googleapis.com/{name}?max-keys=5", timeout)
+        if status == 200 and "<ListBucketResult" in body:
+            return "listable"
+        return "exists" if status in (401, 403) else None
+    if provider == "azure":
+        acct = re.sub(r"[^a-z0-9]", "", name)
+        if not 3 <= len(acct) <= 24 or acct != name:
+            return None
+        status, _, body = _fetch(f"https://{acct}.blob.core.windows.net/?comp=list", timeout)
+        if status == 0:
+            return None                              # no such storage account (no DNS)
+        return "listable" if status == 200 and "<EnumerationResults" in body else "exists"
+    return None
+
+
+@declares("bucket_probe", ("bucket_listable",))
+def enrich_buckets(g, timeout: float = 8.0, workers: int = 8) -> int:
+    """Record each apex domain's discovered buckets in `observed['buckets']`
+    and mark `bucket_listable` when any can be listed anonymously."""
+    listable = 0
+    for apex in [e for e in g.nodes.values() if e.type == "domain"]:
+        if not _gate(apex.value, "bucket_probe"):
+            continue
+        jobs = [(p, n) for n in bucket_names(apex.value) for p in ("s3", "gcs", "azure")]
+        rows = []
+        with _CtxPool(max_workers=workers) as ex:
+            for (p, n), state in zip(jobs, ex.map(lambda j: _bucket_state(j[0], j[1], timeout), jobs)):
+                if state:
+                    rows.append({"provider": p, "bucket": n, "state": state})
+        if rows:
+            apex.observed["buckets"] = rows
+            if any(r["state"] == "listable" for r in rows):
+                apex.evidence["bucket_listable"] = True
+                listable += 1
+    return listable

@@ -29,7 +29,7 @@ flowchart TD
 
     subgraph EVIDENCE["③ EVIDENCE — opt-in tiers (active)"]
         direction TB
-        PROBE["--probe → http/tls/cert/kev/cors/dmarc/axfr<br/>--probe-paths → admin/.git/traversal/xss/ssti<br/>--scan → port scan + service-CVE"]
+        PROBE["--probe → http/tls/cert/kev/cors/dmarc/axfr/dns-perm/buckets<br/>--probe-paths → admin/.git/traversal/xss/ssti<br/>--scan → port scan + service-CVE"]
     end
 
     EVIDENCE --> ENGINE

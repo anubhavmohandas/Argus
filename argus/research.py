@@ -47,6 +47,8 @@ _UNITS: tuple[tuple[str, str, str], ...] = (
     ("enrich_tls",          "tls_probe",       "probe"),   # TLS inspection: cert fingerprint
     ("enrich_cors",         "cors_probe",      "probe"),   # one credentialed-origin CORS probe
     ("enrich_axfr",         "zone_transfer",   "probe"),   # one AXFR per in-scope nameserver
+    ("enrich_permutations", "dns_enumeration", "probe"),   # name variants via public DoH
+    ("enrich_buckets",      "bucket_probe",    "probe"),   # S3 / GCS / Azure bucket names
     ("enrich_admin",        "path_probe",      "paths"),   # admin-surface discovery
     ("enrich_exposure",     "path_probe",      "paths"),   # .git/.env sensitive-file probe
     ("enrich_traversal",    "path_probe",      "paths"),   # directory-traversal probe

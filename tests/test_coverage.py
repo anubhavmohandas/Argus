@@ -58,6 +58,9 @@ def test_coverage_maps_every_predicate_once():
     assert cov["ssti"] == "injection_probe"
     # email spoofing: DMARC analysis over DoH (DNS-only, no target engagement)
     assert cov["email_spoofable"] == "email_spoof"
+    # DNS zone transfer and public cloud buckets (gated --probe tier)
+    assert cov["zone_transfer_open"] == "zone_transfer"
+    assert cov["bucket_listable"] == "bucket_probe"
     assert all(cov.values()), f"uncovered: {[p for p, v in cov.items() if not v]}"
 
 

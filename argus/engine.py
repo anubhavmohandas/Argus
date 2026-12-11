@@ -224,6 +224,7 @@ _PREDICATES = {
     "ssti": _ev("ssti"),
     "email_spoofable": _ev("email_spoofable"),
     "zone_transfer_open": _ev("zone_transfer_open"),
+    "bucket_listable": _ev("bucket_listable"),
 }
 # occam: no dns_resolves / http_reachable / tls_valid / certificate_seen yet —
 #        nothing asserts them and no rule reads them. Add each with its probe.

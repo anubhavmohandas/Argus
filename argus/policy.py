@@ -197,6 +197,8 @@ _TECHNIQUES: dict[str, tuple[bool, str]] = {
     "injection_probe":            (True,  "medium"),   # reflected xss/ssti canary (non-destructive)
     "port_scan":                  (True,  "medium"),
     "zone_transfer":              (True,  "low"),      # one AXFR query to an in-scope nameserver
+    "dns_enumeration":            (True,  "low"),      # name variants resolved via a public resolver
+    "bucket_probe":               (True,  "low"),      # anonymous list request to cloud object stores
     "differential_same_account":  (True,  "medium"),   # baseline vs mutation, one identity
     "differential_anonymous":     (True,  "medium"),   # authed baseline vs no-credential replay
     "differential_cross_account": (True,  "high"),     # reach identity A's object as identity B

@@ -1,0 +1,22 @@
+# A cloud storage bucket named after the organisation answers an anonymous
+# list request. Its object names, and possibly contents, are readable by
+# anyone. Definitive for listing; ownership is inferred from the name, so
+# confidence stays below certain until the contents tie it to the target.
+id = "public_bucket"
+name = "Publicly listable cloud bucket"
+description = "A storage bucket whose name matches the organisation can be listed without credentials."
+base_confidence = 60
+tags = ["exposure", "cloud", "storage", "bug-bounty"]
+version = 1
+
+[requires]
+bucket_listable = true
+
+[outputs]
+severity = "high"
+recommendation = [
+    "Confirm ownership from the listed object names before reporting",
+    "Block public access at the account level and remove anonymous list/read grants",
+    "Review the listed objects for secrets, backups and personal data",
+]
+hypothesis = ["Backups, logs or user uploads in the bucket are readable by anyone"]
