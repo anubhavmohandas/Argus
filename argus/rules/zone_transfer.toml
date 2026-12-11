@@ -1,0 +1,21 @@
+# An authoritative nameserver of the domain answered a full zone transfer
+# (AXFR) to an anonymous client. Every record in the zone, internal hosts
+# included, is disclosed in one answer. Definitive: the zone was returned.
+id = "zone_transfer"
+name = "DNS zone transfer allowed"
+description = "An authoritative nameserver returned the whole zone to an unauthenticated AXFR request, disclosing every hostname in it."
+base_confidence = 80
+tags = ["exposure", "dns", "misconfiguration", "bug-bounty"]
+version = 1
+
+[requires]
+zone_transfer_open = true
+
+[outputs]
+severity = "medium"
+recommendation = [
+    "Restrict AXFR on every authoritative server to the secondary servers' addresses (allow-transfer / zone transfer ACL)",
+    "Sign transfers with TSIG between primary and secondaries",
+    "Review the disclosed names for hosts that should not be internet-facing",
+]
+hypothesis = ["The disclosed zone maps internal and staging hosts that are otherwise hidden"]

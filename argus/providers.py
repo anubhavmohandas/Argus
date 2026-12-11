@@ -36,6 +36,7 @@ import os
 import re
 import socket
 import ssl
+import struct
 import threading
 import time
 import urllib.error
@@ -1889,3 +1890,138 @@ def enrich_security_txt(g, timeout: float = 8.0, workers: int = 8) -> int:
                 ent.observed.update(obs)
                 found += 1
     return found
+
+
+# --- DNS zone transfer (AXFR) ---------------------------------------------
+# One AXFR request per in-scope authoritative nameserver of each apex domain.
+# A nameserver that hands the whole zone to anyone discloses every internal
+# hostname in one answer. Active (a TCP query to the target's own DNS), gated
+# like every probe: the nameserver itself must be permitted, so a zone served
+# by a third-party DNS provider that is out of scope is never asked.
+# Pure stdlib wire format; nothing is written to the server.
+
+def _ns_records(domain: str) -> list:
+    """Authoritative nameservers via the public DoH resolver (no target touch)."""
+    from .core import http_json, q
+    data = http_json(f"https://dns.google/resolve?name={q(domain)}&type=NS")
+    return sorted({str(a.get("data", "")).rstrip(".").lower()
+                   for a in (data or {}).get("Answer", []) if a.get("type") == 2 and a.get("data")})
+
+
+def _axfr_query(domain: str, qid: int) -> bytes:
+    qname = b"".join(bytes([len(p)]) + p.encode("idna") for p in domain.rstrip(".").split(".")) + b"\x00"
+    msg = struct.pack(">HHHHHH", qid, 0, 1, 0, 0, 0) + qname + struct.pack(">HH", 252, 1)
+    return struct.pack(">H", len(msg)) + msg
+
+
+def _read_name(buf: bytes, off: int, depth: int = 0) -> tuple[str, int]:
+    """DNS name at `off`, following compression pointers. Returns (name, next offset)."""
+    labels, jumped, end = [], False, off
+    while depth < 40:
+        if off >= len(buf):
+            raise ValueError("name runs past the message")
+        n = buf[off]
+        if n == 0:
+            off += 1
+            break
+        if n & 0xC0 == 0xC0:
+            ptr = ((n & 0x3F) << 8) | buf[off + 1]
+            if not jumped:
+                end = off + 2
+            off, jumped, depth = ptr, True, depth + 1
+            continue
+        labels.append(buf[off + 1: off + 1 + n].decode("ascii", "replace"))
+        off += 1 + n
+    return ".".join(labels).lower(), (end if jumped else off)
+
+
+def parse_axfr_message(buf: bytes) -> tuple[int, list]:
+    """(rcode, [(name, rtype)]) for one DNS message from an AXFR stream."""
+    if len(buf) < 12:
+        raise ValueError("short message")
+    _qid, flags, qd, an, _ns, _ar = struct.unpack(">HHHHHH", buf[:12])
+    rcode = flags & 0x0F
+    off = 12
+    for _ in range(qd):
+        _, off = _read_name(buf, off)
+        off += 4
+    out = []
+    for _ in range(an):
+        name, off = _read_name(buf, off)
+        rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", buf[off: off + 10])
+        off += 10 + rdlen
+        out.append((name, rtype))
+    return rcode, out
+
+
+def axfr_probe(ns: str, domain: str, timeout: float = 8.0, max_records: int = 20000) -> dict:
+    """Ask `ns` for the whole `domain` zone. Returns {'axfr': {...}} when the
+    transfer is refused or open, {} when the server could not be asked."""
+    if not _gate(ns, "zone_transfer"):
+        return {}
+    import socket
+    qid = int.from_bytes(os.urandom(2), "big")
+    names, soa_seen = set(), 0
+    try:
+        with socket.create_connection((ns, 53), timeout=timeout) as s:
+            s.sendall(_axfr_query(domain, qid))
+            while soa_seen < 2 and len(names) < max_records:
+                head = _recv_exact(s, 2)
+                if not head:
+                    break
+                body = _recv_exact(s, struct.unpack(">H", head)[0])
+                if not body:
+                    break
+                rcode, rrs = parse_axfr_message(body)
+                if rcode != 0 or not rrs:
+                    return {"axfr": {"nameserver": ns, "open": False, "rcode": rcode}}
+                for name, rtype in rrs:
+                    if rtype == 6:
+                        soa_seen += 1
+                    if name == domain or name.endswith("." + domain):
+                        names.add(name)
+    except (OSError, ValueError):
+        return {}
+    if not names:
+        return {"axfr": {"nameserver": ns, "open": False}}
+    return {"axfr": {"nameserver": ns, "open": True, "complete": soa_seen >= 2,
+                     "names": sorted(names)[:2000], "name_count": len(names)}}
+
+
+def _recv_exact(s, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = s.recv(n - len(buf))
+        if not chunk:
+            return b""
+        buf += chunk
+    return buf
+
+
+@declares("zone_transfer", ("zone_transfer_open",))
+def enrich_axfr(g, timeout: float = 8.0, workers: int = 4) -> int:
+    """Try a zone transfer against each apex domain's in-scope nameservers.
+    Marks `zone_transfer_open` and records the names disclosed. Returns the
+    number of domains whose zone was handed over."""
+    domains = [e for e in g.nodes.values() if e.type == "domain"]
+    if not domains:
+        return 0
+    opened = 0
+
+    def one(ent):
+        results = []
+        for ns in _ns_records(ent.value)[:4]:
+            obs = axfr_probe(ns, ent.value, timeout)
+            if obs:
+                results.append(obs["axfr"])
+        return results
+
+    with _CtxPool(max_workers=workers) as ex:
+        for ent, results in zip(domains, ex.map(one, domains)):
+            if not results:
+                continue
+            ent.observed["axfr"] = results
+            if any(r.get("open") for r in results):
+                ent.evidence["zone_transfer_open"] = True
+                opened += 1
+    return opened

@@ -196,6 +196,7 @@ _TECHNIQUES: dict[str, tuple[bool, str]] = {
     "path_probe":                 (True,  "medium"),   # admin/.git/traversal discovery
     "injection_probe":            (True,  "medium"),   # reflected xss/ssti canary (non-destructive)
     "port_scan":                  (True,  "medium"),
+    "zone_transfer":              (True,  "low"),      # one AXFR query to an in-scope nameserver
     "differential_same_account":  (True,  "medium"),   # baseline vs mutation, one identity
     "differential_anonymous":     (True,  "medium"),   # authed baseline vs no-credential replay
     "differential_cross_account": (True,  "high"),     # reach identity A's object as identity B

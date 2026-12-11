@@ -223,6 +223,7 @@ _PREDICATES = {
     "reflected_xss": _ev("reflected_xss"),
     "ssti": _ev("ssti"),
     "email_spoofable": _ev("email_spoofable"),
+    "zone_transfer_open": _ev("zone_transfer_open"),
 }
 # occam: no dns_resolves / http_reachable / tls_valid / certificate_seen yet —
 #        nothing asserts them and no rule reads them. Add each with its probe.
